@@ -403,5 +403,24 @@ if __name__ == "__main__":
     print(f"\n  Generating results chart...")
     plot_backtest_results(results, metrics, p_value)
 
+    # --- Write JSON for frontend ---
+    import json
+    stats_for_web = {
+        'annual_return': round(metrics['annual_return'], 4),
+        'benchmark_annual_return': round(metrics['benchmark_annual_return'], 4),
+        'sharpe_ratio': round(metrics['sharpe_ratio'], 4),
+        'max_drawdown': round(metrics['max_drawdown'], 4),
+        'win_rate': round(metrics['win_rate'], 4),
+        'avg_daily_turnover': round(metrics['avg_daily_turnover'], 4),
+        'p_value': round(p_value, 4),
+        'n_days': metrics['n_days'],
+    }
+    stats_path = Path("outputs/backtest_stats.json")
+    stats_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(stats_path, 'w') as f:
+        json.dump(stats_for_web, f, indent=2)
+    print(f"  ✓ Stats JSON saved → {stats_path}")
+
     print("\n✓ Chunk 4 complete! Full backtest done.")
     print("  Check outputs/backtest_results.png")
+    print("  Frontend will auto-load stats from outputs/backtest_stats.json")

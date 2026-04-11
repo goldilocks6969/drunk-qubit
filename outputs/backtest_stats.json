@@ -1,0 +1,10 @@
+{
+  "annual_return": 0.0214,
+  "benchmark_annual_return": 0.1141,
+  "sharpe_ratio": 0.1105,
+  "max_drawdown": -0.3699,
+  "win_rate": 0.3448,
+  "avg_daily_turnover": 0.3423,
+  "p_value": 0.0,
+  "n_days": 1195
+}

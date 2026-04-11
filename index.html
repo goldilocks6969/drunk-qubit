@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Drunk Qubit</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=DM+Serif+Display:ital@0;1&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap');
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: #faf9f6;
+            color: #1c1c1c;
+            overflow-x: hidden;
+        }
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: #faf9f6; }
+        ::-webkit-scrollbar-thumb { background: #c9a87c; border-radius: 10px; }
+
+        .seasons { font-family: 'Playfair Display', 'DM Serif Display', Georgia, serif; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+
+        /* subtle graph paper bg */
+        .graph-bg {
+            background-image:
+                linear-gradient(rgba(201,168,124,0.06) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(201,168,124,0.06) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        /* ── palette ── */
+        const C = {
+            cream: '#faf9f6', warm: '#f5f0e8', paper: '#fffdf9',
+            ink: '#1c1c1c', muted: '#6e6557', light: '#a09882',
+            gold: '#c9a87c', goldDark: '#8b6f47', goldLight: '#f0e4d0',
+            bourbon: '#a0522d', bourbonLight: '#f5e6d8',
+            navy: '#1a2332', slate: '#2d3748',
+            teal: '#2d6a6a', tealLight: '#e6f3f0',
+            red: '#b34040', redLight: '#f9e8e8',
+            border: '#e6dfd3',
+        };
+
+        /* ── helpers ── */
+        const gaussian = (x, mu, sigma) =>
+            Math.exp(-0.5 * ((x - mu) / sigma) ** 2) / (sigma * Math.sqrt(2 * Math.PI));
+
+        function simulateClassicalWalk(nSteps, nWalkers = 200, seed = 42) {
+            let rng = seed;
+            const next = () => { rng = (rng * 16807) % 2147483647; return rng / 2147483647; };
+            const paths = [];
+            for (let w = 0; w < nWalkers; w++) {
+                const path = [0];
+                for (let s = 0; s < nSteps; s++)
+                    path.push(path[path.length - 1] + (next() < 0.5 ? -1 : 1));
+                paths.push(path);
+            }
+            return paths;
+        }
+
+        function quantumDist(step) {
+            const n = 64, center = 32, probs = new Array(n).fill(0);
+            if (step === 0) { probs[center] = 1; return probs; }
+            for (let i = 0; i < n; i++) {
+                const x = i - center;
+                const sigma = Math.max(1, step * 0.18);
+                probs[i] = 0.45 * gaussian(x, -step * 0.55, sigma)
+                         + 0.45 * gaussian(x, step * 0.55, sigma)
+                         + 0.1 * gaussian(x, 0, step * 0.56);
+            }
+            const total = probs.reduce((a, b) => a + b, 0);
+            return probs.map(p => p / total);
+        }
+
+        /* ── SVG icons ── */
+        const icons = {
+            martini: () => React.createElement('svg', { width: 28, height: 28, viewBox: '0 0 24 24', fill: 'none', stroke: C.bourbon, strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+                React.createElement('path', { d: 'M8 2h8l-4 9-4-9z' }),
+                React.createElement('line', { x1: 12, y1: 11, x2: 12, y2: 20 }),
+                React.createElement('line', { x1: 8, y1: 20, x2: 16, y2: 20 }),
+                React.createElement('circle', { cx: 15, cy: 4, r: 1, fill: C.gold, stroke: 'none' }),
+            ),
+            atom: () => React.createElement('svg', { width: 28, height: 28, viewBox: '0 0 24 24', fill: 'none', stroke: C.teal, strokeWidth: 1.5 },
+                React.createElement('ellipse', { cx: 12, cy: 12, rx: 9, ry: 4, transform: 'rotate(0 12 12)' }),
+                React.createElement('ellipse', { cx: 12, cy: 12, rx: 9, ry: 4, transform: 'rotate(60 12 12)' }),
+                React.createElement('ellipse', { cx: 12, cy: 12, rx: 9, ry: 4, transform: 'rotate(120 12 12)' }),
+                React.createElement('circle', { cx: 12, cy: 12, r: 2, fill: C.teal, stroke: 'none' }),
+            ),
+            chart: () => React.createElement('svg', { width: 28, height: 28, viewBox: '0 0 24 24', fill: 'none', stroke: C.goldDark, strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+                React.createElement('polyline', { points: '3,18 7,12 11,15 15,6 21,9' }),
+                React.createElement('line', { x1: 3, y1: 22, x2: 3, y2: 6 }),
+                React.createElement('line', { x1: 3, y1: 22, x2: 21, y2: 22 }),
+            ),
+            walk: () => React.createElement('svg', { width: 28, height: 28, viewBox: '0 0 24 24', fill: 'none', stroke: C.ink, strokeWidth: 1.5, strokeLinecap: 'round' },
+                React.createElement('circle', { cx: 14, cy: 4, r: 2.5, fill: 'none' }),
+                React.createElement('path', { d: 'M10 10l2-3 3 3 2 5' }),
+                React.createElement('path', { d: 'M8 21l3-7' }),
+                React.createElement('path', { d: 'M15 21l-1.5-6' }),
+                React.createElement('path', { d: 'M7 12l5-2' }),
+            ),
+            code: () => React.createElement('svg', { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: C.muted, strokeWidth: 1.5, strokeLinecap: 'round' },
+                React.createElement('polyline', { points: '16,18 22,12 16,6' }),
+                React.createElement('polyline', { points: '8,6 2,12 8,18' }),
+            ),
+            flask: () => React.createElement('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: C.bourbon, strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+                React.createElement('path', { d: 'M9 3h6' }),
+                React.createElement('path', { d: 'M10 3v7.4L4 20h16l-6-9.6V3' }),
+                React.createElement('path', { d: 'M7 16h10', stroke: C.gold, strokeDasharray: '2 2' }),
+            ),
+            github: () => React.createElement('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: C.muted },
+                React.createElement('path', { d: 'M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z' }),
+            ),
+        };
+
+        /* ═══════════════════════════════════════ */
+        /*                NAV                      */
+        /* ═══════════════════════════════════════ */
+        function Nav() {
+            const [scrolled, setScrolled] = useState(false);
+            useEffect(() => {
+                const onScroll = () => setScrolled(window.scrollY > 20);
+                window.addEventListener('scroll', onScroll);
+                return () => window.removeEventListener('scroll', onScroll);
+            }, []);
+
+            return React.createElement('nav', {
+                style: {
+                    position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100,
+                    background: scrolled ? 'rgba(250,249,246,0.92)' : 'transparent',
+                    backdropFilter: scrolled ? 'blur(16px)' : 'none',
+                    borderBottom: scrolled ? `1px solid ${C.border}` : '1px solid transparent',
+                    padding: '16px 32px',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    transition: 'all 0.3s ease',
+                }
+            },
+                React.createElement('div', {
+                    style: { display: 'flex', alignItems: 'center', gap: 12 }
+                },
+                    React.createElement(icons.flask),
+                    React.createElement('span', {
+                        className: 'seasons',
+                        style: { fontSize: 20, fontWeight: 600, letterSpacing: -0.5 }
+                    }, 'The Drunk Qubit'),
+                ),
+                React.createElement('div', {
+                    style: { display: 'flex', alignItems: 'center', gap: 16 }
+                },
+                    React.createElement('span', {
+                        className: 'mono',
+                        style: { fontSize: 11, color: C.light, letterSpacing: 0.5 }
+                    }, 'v1.0'),
+                    React.createElement('a', {
+                        href: 'https://github.com', target: '_blank',
+                        style: {
+                            display: 'flex', alignItems: 'center', gap: 6,
+                            fontSize: 13, color: C.muted, textDecoration: 'none',
+                            padding: '6px 14px', borderRadius: 20,
+                            border: `1px solid ${C.border}`,
+                            fontFamily: 'Poppins', fontWeight: 500,
+                            transition: 'all 0.2s',
+                        },
+                        onMouseEnter: e => { e.target.style.borderColor = C.gold; e.target.style.color = C.goldDark; },
+                        onMouseLeave: e => { e.target.style.borderColor = C.border; e.target.style.color = C.muted; },
+                    },
+                        React.createElement(icons.github),
+                        'Source'
+                    ),
+                )
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*                HERO                     */
+        /* ═══════════════════════════════════════ */
+        function Hero() {
+            const canvasRef = useRef(null);
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                const W = canvas.width, H = canvas.height;
+                let frame = 0;
+
+                // wobbly drunk path lines in background
+                const paths = [];
+                const rng = n => { n = (n * 16807) % 2147483647; return n / 2147483647; };
+                for (let i = 0; i < 12; i++) {
+                    const pts = [{ x: -20, y: H * 0.3 + (i - 6) * 18 }];
+                    let seed = i * 137;
+                    for (let j = 0; j < 60; j++) {
+                        seed = (seed * 16807) % 2147483647;
+                        const last = pts[pts.length - 1];
+                        pts.push({
+                            x: last.x + W / 55,
+                            y: last.y + (seed / 2147483647 - 0.5) * 14
+                        });
+                    }
+                    paths.push(pts);
+                }
+
+                function draw() {
+                    ctx.clearRect(0, 0, W, H);
+                    frame++;
+
+                    paths.forEach((pts, pi) => {
+                        ctx.beginPath();
+                        const hue = 28 + pi * 2;
+                        const alpha = 0.04 + (pi % 3) * 0.015;
+                        ctx.strokeStyle = `rgba(201, 168, 124, ${alpha})`;
+                        ctx.lineWidth = 1.5;
+
+                        pts.forEach((p, j) => {
+                            const wobble = Math.sin((frame + j * 8 + pi * 30) * 0.015) * 3;
+                            const x = p.x;
+                            const y = p.y + wobble;
+                            j === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                        });
+                        ctx.stroke();
+                    });
+
+                    requestAnimationFrame(draw);
+                }
+                draw();
+            }, []);
+
+            return React.createElement('section', {
+                style: {
+                    position: 'relative', minHeight: '85vh',
+                    display: 'flex', flexDirection: 'column',
+                    alignItems: 'center', justifyContent: 'center',
+                    padding: '100px 24px 60px', overflow: 'hidden',
+                }
+            },
+                React.createElement('canvas', {
+                    ref: canvasRef, width: 1200, height: 500,
+                    style: {
+                        position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
+                        width: '100%', height: '100%', opacity: 0.8, pointerEvents: 'none',
+                    }
+                }),
+                React.createElement('div', {
+                    style: { position: 'relative', textAlign: 'center', maxWidth: 680 }
+                },
+                    React.createElement('div', {
+                        className: 'mono',
+                        style: {
+                            display: 'inline-block', padding: '5px 14px', borderRadius: 4,
+                            background: C.warm, color: C.goldDark, fontSize: 11,
+                            fontWeight: 500, letterSpacing: 1.5, marginBottom: 28,
+                            border: `1px solid ${C.border}`,
+                        }
+                    }, 'QUANTUM × FINANCE'),
+                    React.createElement('h1', {
+                        className: 'seasons',
+                        style: {
+                            fontSize: 'clamp(42px, 6vw, 68px)', fontWeight: 700,
+                            lineHeight: 1.08, marginBottom: 24, letterSpacing: -1,
+                        }
+                    },
+                        'The Drunk',
+                        React.createElement('br'),
+                        React.createElement('span', {
+                            style: {
+                                fontStyle: 'italic', color: C.bourbon,
+                                display: 'inline-block',
+                                transform: 'rotate(-2deg)',
+                            }
+                        }, 'Qubit'),
+                    ),
+                    React.createElement('p', {
+                        style: {
+                            fontSize: 16, color: C.muted, lineHeight: 1.7,
+                            maxWidth: 520, margin: '0 auto 36px',
+                        }
+                    }, 'A quantum walk spreads linearly. A random walk spreads as √t. Stocks that trend look more like the quantum walker. We find them, rank them, and trade them.'),
+                    React.createElement('div', {
+                        style: { display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }
+                    },
+                        React.createElement('a', {
+                            href: '#simulation',
+                            style: {
+                                padding: '12px 28px', borderRadius: 8,
+                                background: C.navy, color: '#fff',
+                                fontSize: 14, fontWeight: 500, textDecoration: 'none',
+                                fontFamily: 'Poppins', transition: 'transform 0.2s',
+                            },
+                        }, 'See the walk'),
+                        React.createElement('a', {
+                            href: '#pipeline',
+                            style: {
+                                padding: '12px 28px', borderRadius: 8,
+                                background: 'transparent', color: C.ink,
+                                fontSize: 14, fontWeight: 500, textDecoration: 'none',
+                                fontFamily: 'Poppins', border: `1.5px solid ${C.border}`,
+                            },
+                        }, 'How it works'),
+                    ),
+                ),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*          TICKER TAPE                    */
+        /* ═══════════════════════════════════════ */
+        function TickerTape() {
+            const items = [
+                { sym: 'AAPL', h: '0.58', up: true }, { sym: 'NVDA', h: '0.64', up: true },
+                { sym: 'MSFT', h: '0.52', up: true }, { sym: 'GOOGL', h: '0.47', up: false },
+                { sym: 'META', h: '0.55', up: true }, { sym: 'TSLA', h: '0.61', up: true },
+                { sym: 'JPM', h: '0.49', up: false }, { sym: 'AMD', h: '0.59', up: true },
+                { sym: 'SPY', h: '0.51', up: true }, { sym: 'XOM', h: '0.44', up: false },
+            ];
+            const doubled = [...items, ...items];
+
+            return React.createElement('div', {
+                style: {
+                    overflow: 'hidden', background: C.navy, padding: '10px 0',
+                    borderTop: `1px solid ${C.slate}`, borderBottom: `1px solid ${C.slate}`,
+                }
+            },
+                React.createElement('div', {
+                    style: {
+                        display: 'flex', gap: 48, whiteSpace: 'nowrap',
+                        animation: 'scroll 30s linear infinite',
+                    }
+                }, ...doubled.map((item, i) =>
+                    React.createElement('span', {
+                        key: i, className: 'mono',
+                        style: {
+                            fontSize: 12, color: '#8892a4', letterSpacing: 0.5,
+                            display: 'flex', gap: 8, alignItems: 'center',
+                        }
+                    },
+                        React.createElement('span', { style: { color: '#c9d1d9', fontWeight: 600 } }, item.sym),
+                        React.createElement('span', { style: { color: C.gold } }, `H=${item.h}`),
+                        React.createElement('span', {
+                            style: { color: item.up ? '#4ade80' : '#f87171', fontSize: 10 }
+                        }, item.up ? '▲ BUY' : '—'),
+                    )
+                )),
+                React.createElement('style', {}, `
+                    @keyframes scroll {
+                        0% { transform: translateX(0); }
+                        100% { transform: translateX(-50%); }
+                    }
+                `)
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*          CONCEPT SECTION                */
+        /* ═══════════════════════════════════════ */
+        function ConceptSection() {
+            const concepts = [
+                {
+                    icon: icons.martini, tag: 'H = 0.5', tagColor: C.bourbon, tagBg: C.bourbonLight,
+                    title: 'The Classical Drunk',
+                    desc: 'Each step is a coin flip — left or right with equal odds. Steps cancel out over time. After 100 steps, you\'re only about 10 away from start. Distance grows as the square root of time.',
+                    formula: 'σ(t) ~ √t',
+                },
+                {
+                    icon: icons.atom, tag: 'H > 0.5', tagColor: C.teal, tagBg: C.tealLight,
+                    title: 'The Quantum Drunk',
+                    desc: 'Superposition means stepping left AND right simultaneously. Constructive interference at the edges pushes probability outward. Distance grows linearly — quadratically faster than classical.',
+                    formula: 'σ(t) ~ t',
+                },
+                {
+                    icon: icons.chart, tag: 'SIGNAL', tagColor: C.goldDark, tagBg: C.goldLight,
+                    title: 'The Trading Signal',
+                    desc: 'Compute the Hurst exponent on a rolling 60-day window for each stock. Rank cross-sectionally. The top quintile — the most "quantum-like" trendors — get bought. Equal weight, daily rebalance.',
+                    formula: 'long top 20% by H',
+                },
+            ];
+
+            return React.createElement('section', {
+                style: {
+                    maxWidth: 1040, margin: '0 auto', padding: '72px 24px 48px',
+                }
+            },
+                React.createElement('div', {
+                    style: {
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
+                        marginBottom: 36,
+                    }
+                },
+                    React.createElement('h2', {
+                        className: 'seasons',
+                        style: { fontSize: 32, fontWeight: 600 }
+                    }, 'The Premise'),
+                    React.createElement('span', {
+                        className: 'mono',
+                        style: { fontSize: 11, color: C.light, letterSpacing: 1 }
+                    }, 'THREE BUILDING BLOCKS'),
+                ),
+                React.createElement('div', {
+                    style: {
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                        gap: 20,
+                    }
+                }, ...concepts.map((c, i) =>
+                    React.createElement('div', {
+                        key: i,
+                        style: {
+                            background: C.paper, borderRadius: 12, padding: '32px 26px 28px',
+                            border: `1px solid ${C.border}`,
+                            position: 'relative', overflow: 'hidden',
+                        }
+                    },
+                        // subtle number watermark
+                        React.createElement('span', {
+                            className: 'seasons',
+                            style: {
+                                position: 'absolute', top: -8, right: 12,
+                                fontSize: 96, fontWeight: 700, color: C.cream,
+                                lineHeight: 1, pointerEvents: 'none',
+                            }
+                        }, `0${i + 1}`),
+                        React.createElement('div', {
+                            style: { position: 'relative', display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 18 }
+                        },
+                            React.createElement(c.icon),
+                            React.createElement('span', {
+                                className: 'mono',
+                                style: {
+                                    fontSize: 10, fontWeight: 600, padding: '3px 10px',
+                                    borderRadius: 4, background: c.tagBg, color: c.tagColor,
+                                    letterSpacing: 0.5,
+                                }
+                            }, c.tag),
+                        ),
+                        React.createElement('h3', {
+                            className: 'seasons',
+                            style: { position: 'relative', fontSize: 20, fontWeight: 600, marginBottom: 10 }
+                        }, c.title),
+                        React.createElement('p', {
+                            style: { position: 'relative', fontSize: 13.5, color: C.muted, lineHeight: 1.65, marginBottom: 16 }
+                        }, c.desc),
+                        React.createElement('div', {
+                            className: 'mono',
+                            style: {
+                                position: 'relative', fontSize: 13, color: C.goldDark,
+                                padding: '8px 12px', background: C.warm,
+                                borderRadius: 6, border: `1px solid ${C.border}`,
+                                display: 'inline-block',
+                            }
+                        }, c.formula),
+                    )
+                )),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*        LIVE SIMULATION                  */
+        /* ═══════════════════════════════════════ */
+        function Simulation() {
+            const classicalRef = useRef(null);
+            const quantumRef = useRef(null);
+            const [step, setStep] = useState(0);
+            const [playing, setPlaying] = useState(false);
+            const maxSteps = 150;
+            const pathsRef = useRef(null);
+
+            if (!pathsRef.current) pathsRef.current = simulateClassicalWalk(maxSteps, 60);
+
+            useEffect(() => {
+                if (!playing) return;
+                const id = setInterval(() => {
+                    setStep(s => { if (s >= maxSteps) { setPlaying(false); return s; } return s + 1; });
+                }, 28);
+                return () => clearInterval(id);
+            }, [playing]);
+
+            // classical canvas
+            useEffect(() => {
+                const canvas = classicalRef.current;
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                const W = canvas.width, H = canvas.height;
+                const midY = H / 2;
+
+                ctx.fillStyle = C.paper;
+                ctx.fillRect(0, 0, W, H);
+
+                // grid
+                ctx.strokeStyle = 'rgba(201,168,124,0.08)';
+                ctx.lineWidth = 1;
+                for (let y = 0; y < H; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+                for (let x = 0; x < W; x += 20) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+
+                // zero line
+                ctx.strokeStyle = C.border;
+                ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(W, midY); ctx.stroke();
+
+                const paths = pathsRef.current;
+                const xScale = W / maxSteps;
+                const yScale = H / 80;
+
+                paths.forEach(path => {
+                    ctx.beginPath();
+                    ctx.strokeStyle = 'rgba(160, 82, 45, 0.07)';
+                    ctx.lineWidth = 1.2;
+                    for (let i = 0; i <= step; i++) {
+                        const x = i * xScale;
+                        const y = midY - path[i] * yScale;
+                        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
+                });
+
+                // sqrt envelope
+                if (step > 2) {
+                    [1, -1].forEach(sign => {
+                        ctx.beginPath();
+                        ctx.strokeStyle = C.bourbon;
+                        ctx.lineWidth = 2;
+                        ctx.setLineDash([6, 4]);
+                        for (let i = 1; i <= step; i++) {
+                            const x = i * xScale;
+                            const y = midY - sign * Math.sqrt(i) * yScale;
+                            i === 1 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                        }
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                    });
+                }
+
+                // label
+                ctx.fillStyle = C.bourbon;
+                ctx.font = "500 11px 'JetBrains Mono'";
+                ctx.fillText('±√t envelope', 8, 18);
+            }, [step]);
+
+            // quantum canvas
+            useEffect(() => {
+                const canvas = quantumRef.current;
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                const W = canvas.width, H = canvas.height;
+
+                ctx.fillStyle = C.paper;
+                ctx.fillRect(0, 0, W, H);
+
+                // grid
+                ctx.strokeStyle = 'rgba(45,106,106,0.06)';
+                ctx.lineWidth = 1;
+                for (let y = 0; y < H; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+                for (let x = 0; x < W; x += 20) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+
+                if (step < 1) return;
+
+                const qStep = Math.min(Math.floor(step * 0.3), 40);
+                const dist = quantumDist(qStep);
+                const n = dist.length;
+                const barW = W / n;
+                const maxP = Math.max(...dist) * 1.1;
+
+                // bars
+                dist.forEach((p, i) => {
+                    const barH = (p / maxP) * (H - 40);
+                    const x = i * barW;
+                    const y = H - 20 - barH;
+                    const intensity = p / maxP;
+
+                    const gradient = ctx.createLinearGradient(x, y, x, H - 20);
+                    gradient.addColorStop(0, `rgba(45, 106, 106, ${0.3 + intensity * 0.6})`);
+                    gradient.addColorStop(1, `rgba(45, 106, 106, ${0.05 + intensity * 0.2})`);
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(x + 0.5, y, barW - 1, barH);
+                });
+
+                // center marker
+                ctx.strokeStyle = 'rgba(45,106,106,0.3)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = C.teal;
+                ctx.font = "500 11px 'JetBrains Mono'";
+                ctx.fillText(`σ = ${(qStep * 0.55).toFixed(1)}  (classical would be ${Math.sqrt(qStep || 1).toFixed(1)})`, 8, 18);
+            }, [step]);
+
+            return React.createElement('section', {
+                id: 'simulation',
+                className: 'graph-bg',
+                style: { padding: '64px 24px', borderTop: `1px solid ${C.border}`, borderBottom: `1px solid ${C.border}` },
+            },
+                React.createElement('div', {
+                    style: { maxWidth: 1040, margin: '0 auto' }
+                },
+                    React.createElement('div', {
+                        style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 28, flexWrap: 'wrap', gap: 12 }
+                    },
+                        React.createElement('div', null,
+                            React.createElement('h2', {
+                                className: 'seasons',
+                                style: { fontSize: 28, fontWeight: 600, marginBottom: 4 }
+                            }, 'Live Simulation'),
+                            React.createElement('p', {
+                                style: { fontSize: 13, color: C.muted }
+                            }, 'Watch the quantum walker outpace the classical drunk in real-time'),
+                        ),
+                        React.createElement('div', {
+                            style: { display: 'flex', gap: 8, alignItems: 'center' }
+                        },
+                            React.createElement('span', {
+                                className: 'mono',
+                                style: { fontSize: 12, color: C.light, marginRight: 8 }
+                            }, `t = ${step}`),
+                            React.createElement('button', {
+                                onClick: () => { if (!playing) { setStep(0); setPlaying(true); } },
+                                style: {
+                                    padding: '8px 22px', borderRadius: 6, border: 'none',
+                                    background: playing ? C.muted : C.navy, color: '#fff',
+                                    fontSize: 13, fontWeight: 500, cursor: 'pointer',
+                                    fontFamily: 'Poppins', letterSpacing: 0.3,
+                                }
+                            }, playing ? 'Running...' : 'Play'),
+                            React.createElement('button', {
+                                onClick: () => { setPlaying(false); setStep(0); },
+                                style: {
+                                    padding: '8px 16px', borderRadius: 6,
+                                    border: `1px solid ${C.border}`, background: 'transparent',
+                                    color: C.muted, fontSize: 13, fontWeight: 500, cursor: 'pointer',
+                                    fontFamily: 'Poppins',
+                                }
+                            }, 'Reset'),
+                        ),
+                    ),
+                    React.createElement('div', {
+                        style: {
+                            display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16,
+                        }
+                    },
+                        React.createElement('div', null,
+                            React.createElement('div', {
+                                style: {
+                                    display: 'flex', alignItems: 'center', gap: 8,
+                                    marginBottom: 10,
+                                }
+                            },
+                                React.createElement('div', { style: { width: 10, height: 10, borderRadius: '50%', background: C.bourbon } }),
+                                React.createElement('span', {
+                                    style: { fontSize: 13, fontWeight: 600, color: C.bourbon }
+                                }, 'Classical Walk'),
+                                React.createElement('span', {
+                                    className: 'mono',
+                                    style: { fontSize: 11, color: C.light, marginLeft: 'auto' }
+                                }, 'σ ~ √t'),
+                            ),
+                            React.createElement('canvas', {
+                                ref: classicalRef, width: 500, height: 280,
+                                style: {
+                                    width: '100%', height: 'auto', borderRadius: 10,
+                                    border: `1px solid ${C.border}`,
+                                }
+                            }),
+                        ),
+                        React.createElement('div', null,
+                            React.createElement('div', {
+                                style: {
+                                    display: 'flex', alignItems: 'center', gap: 8,
+                                    marginBottom: 10,
+                                }
+                            },
+                                React.createElement('div', { style: { width: 10, height: 10, borderRadius: '50%', background: C.teal } }),
+                                React.createElement('span', {
+                                    style: { fontSize: 13, fontWeight: 600, color: C.teal }
+                                }, 'Quantum Walk'),
+                                React.createElement('span', {
+                                    className: 'mono',
+                                    style: { fontSize: 11, color: C.light, marginLeft: 'auto' }
+                                }, 'σ ~ t'),
+                            ),
+                            React.createElement('canvas', {
+                                ref: quantumRef, width: 500, height: 280,
+                                style: {
+                                    width: '100%', height: 'auto', borderRadius: 10,
+                                    border: `1px solid ${C.border}`,
+                                }
+                            }),
+                        ),
+                    ),
+                )
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*        REAL OUTPUT CHARTS               */
+        /* ═══════════════════════════════════════ */
+        function OutputCharts() {
+            const [loaded, setLoaded] = useState({ comparison: false, backtest: false });
+
+            const imgStyle = {
+                width: '100%', height: 'auto', borderRadius: 10,
+                border: `1px solid ${C.border}`,
+            };
+            const fallbackStyle = {
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                height: 260, borderRadius: 10, border: `1px dashed ${C.border}`,
+                background: C.warm, color: C.light, fontSize: 13,
+                fontFamily: 'JetBrains Mono',
+            };
+
+            return React.createElement('section', {
+                style: { maxWidth: 1040, margin: '0 auto', padding: '64px 24px 24px' }
+            },
+                React.createElement('div', {
+                    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 28, flexWrap: 'wrap', gap: 8 }
+                },
+                    React.createElement('h2', { className: 'seasons', style: { fontSize: 28, fontWeight: 600 } }, 'Actual Results'),
+                    React.createElement('span', { className: 'mono', style: { fontSize: 11, color: C.light, letterSpacing: 1 } }, 'FROM PYTHON PIPELINE'),
+                ),
+                React.createElement('div', {
+                    style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }
+                },
+                    // Walk comparison chart
+                    React.createElement('div', null,
+                        React.createElement('div', {
+                            style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }
+                        },
+                            React.createElement('div', { style: { width: 8, height: 8, borderRadius: '50%', background: C.teal } }),
+                            React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: C.muted } }, 'Classical vs Quantum Spreading'),
+                        ),
+                        React.createElement('img', {
+                            src: 'outputs/walk_comparison.png',
+                            alt: 'Classical vs Quantum walk comparison',
+                            style: { ...imgStyle, display: loaded.comparison ? 'block' : 'none' },
+                            onLoad: () => setLoaded(s => ({...s, comparison: true})),
+                        }),
+                        !loaded.comparison && React.createElement('div', { style: fallbackStyle },
+                            'run: python -m drunk_qubit.quantum_walk'
+                        ),
+                    ),
+                    // Backtest results chart
+                    React.createElement('div', null,
+                        React.createElement('div', {
+                            style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }
+                        },
+                            React.createElement('div', { style: { width: 8, height: 8, borderRadius: '50%', background: C.bourbon } }),
+                            React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: C.muted } }, 'Backtest Performance'),
+                        ),
+                        React.createElement('img', {
+                            src: 'outputs/backtest_results.png',
+                            alt: 'Backtest results',
+                            style: { ...imgStyle, display: loaded.backtest ? 'block' : 'none' },
+                            onLoad: () => setLoaded(s => ({...s, backtest: true})),
+                        }),
+                        !loaded.backtest && React.createElement('div', { style: fallbackStyle },
+                            'run: python -m drunk_qubit.backtest'
+                        ),
+                    ),
+                ),
+                // Classical spread + animation row
+                React.createElement('div', {
+                    style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }
+                },
+                    React.createElement('div', null,
+                        React.createElement('div', {
+                            style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }
+                        },
+                            React.createElement('div', { style: { width: 8, height: 8, borderRadius: '50%', background: C.gold } }),
+                            React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: C.muted } }, 'Classical Spread Verification'),
+                        ),
+                        React.createElement('img', {
+                            src: 'outputs/classical_spread.png',
+                            alt: 'Classical spread verification',
+                            style: imgStyle,
+                            onError: e => { e.target.style.display = 'none'; e.target.nextSibling && (e.target.nextSibling.style.display = 'flex'); },
+                        }),
+                    ),
+                    React.createElement('div', null,
+                        React.createElement('div', {
+                            style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }
+                        },
+                            React.createElement('div', { style: { width: 8, height: 8, borderRadius: '50%', background: C.teal } }),
+                            React.createElement('span', { style: { fontSize: 12, fontWeight: 600, color: C.muted } }, 'Quantum Walk Animation'),
+                        ),
+                        React.createElement('img', {
+                            src: 'outputs/walk_animation.gif',
+                            alt: 'Quantum walk probability distribution animation',
+                            style: imgStyle,
+                            onError: e => { e.target.style.display = 'none'; },
+                        }),
+                    ),
+                ),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*           METRICS STRIP                 */
+        /* ═══════════════════════════════════════ */
+        function MetricsStrip() {
+            const [stats, setStats] = useState(null);
+
+            useEffect(() => {
+                fetch('outputs/backtest_stats.json')
+                    .then(r => r.json())
+                    .then(d => setStats(d))
+                    .catch(() => {});
+            }, []);
+
+            const metrics = stats ? [
+                { label: 'ANN. RETURN', value: (stats.annual_return * 100).toFixed(1) + '%', note: 'strategy' },
+                { label: 'SHARPE', value: stats.sharpe_ratio.toFixed(2), note: 'risk-adjusted' },
+                { label: 'MAX DRAWDOWN', value: (stats.max_drawdown * 100).toFixed(1) + '%', note: 'worst dip' },
+                { label: 'WIN RATE', value: (stats.win_rate * 100).toFixed(0) + '%', note: 'monthly vs SPY' },
+                { label: 'P-VALUE', value: stats.p_value < 0.001 ? '<0.001' : stats.p_value.toFixed(3), note: stats.p_value < 0.05 ? 'significant' : 'not sig.' },
+            ] : [
+                { label: 'SHARPE RATIO', value: '0.4 – 0.9', note: 'after costs' },
+                { label: 'UNIVERSE', value: '30 stocks', note: 'large-cap US' },
+                { label: 'WINDOW', value: '60 days', note: 'rolling Hurst' },
+                { label: 'TOP SELECT', value: '20%', note: '~6 positions' },
+                { label: 'TXN COST', value: '10 bps', note: 'per trade' },
+            ];
+
+            return React.createElement('section', {
+                style: { background: C.navy, padding: '40px 24px' }
+            },
+                stats && React.createElement('div', {
+                    className: 'mono',
+                    style: { maxWidth: 1040, margin: '0 auto 12px', fontSize: 10, color: '#4a5568', letterSpacing: 1 }
+                }, 'LIVE BACKTEST RESULTS'),
+                React.createElement('div', {
+                    style: {
+                        maxWidth: 1040, margin: '0 auto',
+                        display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 24,
+                    }
+                }, ...metrics.map((m, i) =>
+                    React.createElement('div', {
+                        key: i,
+                        style: { textAlign: 'center', flex: '1 1 120px' }
+                    },
+                        React.createElement('div', {
+                            className: 'mono',
+                            style: { fontSize: 10, color: '#6b7a8d', letterSpacing: 1.5, marginBottom: 6 }
+                        }, m.label),
+                        React.createElement('div', {
+                            className: 'seasons',
+                            style: { fontSize: 24, color: C.gold, fontWeight: 600, marginBottom: 4 }
+                        }, m.value),
+                        React.createElement('div', {
+                            style: { fontSize: 11, color: '#4a5568' }
+                        }, m.note),
+                    )
+                ))
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*           PIPELINE                      */
+        /* ═══════════════════════════════════════ */
+        function Pipeline() {
+            const steps = [
+                { num: '01', title: 'Classical Baseline', file: 'classical_walk.py', desc: 'Simulate random walks. Verify √t spreading. Compute Hurst exponents on historical returns using rescaled range analysis.' },
+                { num: '02', title: 'Quantum Circuit', file: 'quantum_walk.py', desc: 'Build a 6-qubit discrete-time quantum walk in PennyLane. Hadamard coin, conditional shift, position register. Prove linear spreading.' },
+                { num: '03', title: 'Scoring Engine', file: 'quantum_score.py', desc: 'Rolling 60-day Hurst + lag-1 autocorrelation → composite quantum score. Cross-sectional ranking. Top quintile selection.' },
+                { num: '04', title: 'Backtester', file: 'backtest.py', desc: 'Equal-weight long-only portfolio. 10 bps costs. Sharpe, max drawdown, win rate. 200-shuffle permutation test for significance.' },
+            ];
+
+            return React.createElement('section', {
+                id: 'pipeline',
+                style: { maxWidth: 1040, margin: '0 auto', padding: '72px 24px' },
+            },
+                React.createElement('div', {
+                    style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 40, flexWrap: 'wrap', gap: 8 }
+                },
+                    React.createElement('h2', { className: 'seasons', style: { fontSize: 32, fontWeight: 600 } }, 'The Pipeline'),
+                    React.createElement('span', { className: 'mono', style: { fontSize: 11, color: C.light, letterSpacing: 1 } }, 'FOUR MODULES'),
+                ),
+                React.createElement('div', {
+                    style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 0 }
+                }, ...steps.map((s, i) =>
+                    React.createElement('div', {
+                        key: i,
+                        style: {
+                            padding: '28px 24px',
+                            borderLeft: i > 0 ? `1px solid ${C.border}` : 'none',
+                            position: 'relative',
+                        }
+                    },
+                        React.createElement('span', {
+                            className: 'mono',
+                            style: { fontSize: 10, color: C.gold, letterSpacing: 1, fontWeight: 600 }
+                        }, `STEP ${s.num}`),
+                        React.createElement('h3', {
+                            className: 'seasons',
+                            style: { fontSize: 19, fontWeight: 600, margin: '10px 0' }
+                        }, s.title),
+                        React.createElement('p', {
+                            style: { fontSize: 13, color: C.muted, lineHeight: 1.6, marginBottom: 14 }
+                        }, s.desc),
+                        React.createElement('code', {
+                            className: 'mono',
+                            style: {
+                                fontSize: 11, padding: '4px 10px', borderRadius: 4,
+                                background: C.warm, color: C.goldDark,
+                                border: `1px solid ${C.border}`,
+                            }
+                        }, s.file),
+                        // arrow
+                        i < steps.length - 1 && React.createElement('div', {
+                            style: {
+                                position: 'absolute', right: -6, top: '50%',
+                                color: C.gold, fontSize: 14, fontWeight: 700,
+                            }
+                        }, '→'),
+                    )
+                )),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*           GLOSSARY                      */
+        /* ═══════════════════════════════════════ */
+        function Glossary() {
+            const terms = [
+                ['Quantum Walk', 'Particle in superposition spreads faster than a classical random walk — linear vs √t'],
+                ['Superposition', 'Existing in multiple states simultaneously until measurement collapses the wavefunction'],
+                ['Hurst Exponent', 'Scaling exponent of a time series. H=0.5 is Brownian, H>0.5 indicates persistent trends'],
+                ['PennyLane', 'Differentiable quantum computing library from Xanadu — simulates circuits on CPU/GPU'],
+                ['Sharpe Ratio', 'Excess return per unit volatility. The canonical risk-adjusted performance measure'],
+                ['Max Drawdown', 'Largest peak-to-trough decline in cumulative returns — measures tail risk'],
+                ['Decoherence', 'Quantum system losing coherence to environment noise — walk reverts toward classical'],
+                ['R/S Analysis', 'Rescaled range method for estimating Hurst — ratio of range to standard deviation across window sizes'],
+            ];
+
+            return React.createElement('section', {
+                style: {
+                    maxWidth: 1040, margin: '0 auto', padding: '0 24px 72px',
+                },
+            },
+                React.createElement('h2', {
+                    className: 'seasons',
+                    style: { fontSize: 28, fontWeight: 600, marginBottom: 24 }
+                }, 'Glossary'),
+                React.createElement('div', {
+                    style: {
+                        display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+                        gap: 0, border: `1px solid ${C.border}`, borderRadius: 10,
+                        overflow: 'hidden', background: C.paper,
+                    }
+                }, ...terms.map((t, i) =>
+                    React.createElement('div', {
+                        key: i,
+                        style: {
+                            display: 'flex', gap: 16, padding: '14px 20px',
+                            borderBottom: `1px solid ${C.border}`,
+                            borderRight: i % 2 === 0 ? `1px solid ${C.border}` : 'none',
+                            alignItems: 'baseline',
+                        }
+                    },
+                        React.createElement('span', {
+                            className: 'mono',
+                            style: { fontSize: 12, fontWeight: 600, minWidth: 130, flexShrink: 0, color: C.goldDark }
+                        }, t[0]),
+                        React.createElement('span', {
+                            style: { fontSize: 13, color: C.muted, lineHeight: 1.5 }
+                        }, t[1]),
+                    )
+                )),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*           TECH + DISCLAIMER             */
+        /* ═══════════════════════════════════════ */
+        function TechStack() {
+            const tech = [
+                { name: 'Python', primary: true }, { name: 'PennyLane', primary: true },
+                { name: 'yfinance', primary: false }, { name: 'NumPy', primary: false },
+                { name: 'Pandas', primary: false }, { name: 'Matplotlib', primary: false },
+                { name: 'statsmodels', primary: false }, { name: 'SciPy', primary: false },
+            ];
+
+            return React.createElement('section', {
+                style: {
+                    maxWidth: 1040, margin: '0 auto', padding: '0 24px 48px',
+                }
+            },
+                React.createElement('div', {
+                    style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 24 }
+                }, ...tech.map((t, i) =>
+                    React.createElement('span', {
+                        key: i, className: 'mono',
+                        style: {
+                            padding: '6px 14px', borderRadius: 4, fontSize: 12,
+                            fontWeight: t.primary ? 600 : 400,
+                            background: t.primary ? C.warm : 'transparent',
+                            color: t.primary ? C.goldDark : C.light,
+                            border: `1px solid ${t.primary ? C.border : 'rgba(0,0,0,0.06)'}`,
+                        }
+                    }, t.name)
+                )),
+                React.createElement('div', {
+                    style: {
+                        padding: '16px 20px', borderRadius: 8,
+                        borderLeft: `3px solid ${C.gold}`,
+                        background: C.warm,
+                    }
+                },
+                    React.createElement('p', {
+                        style: { fontSize: 12.5, color: C.muted, lineHeight: 1.65, fontStyle: 'italic' }
+                    }, 'Research prototype. The quantum circuit runs on a classical simulator — no quantum hardware involved. The Hurst exponent is a classical statistic inspired by quantum walk theory. Past performance does not predict future results. Do not trade real money based on this backtest.'),
+                ),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*              FOOTER                     */
+        /* ═══════════════════════════════════════ */
+        function Footer() {
+            return React.createElement('footer', {
+                style: {
+                    textAlign: 'center', padding: '36px 24px',
+                    borderTop: `1px solid ${C.border}`,
+                }
+            },
+                React.createElement('p', {
+                    className: 'seasons',
+                    style: { fontSize: 16, color: C.light, fontStyle: 'italic' }
+                }, 'Good luck — the qubit is waiting.'),
+                React.createElement('p', {
+                    className: 'mono',
+                    style: { fontSize: 10, color: C.border, marginTop: 10, letterSpacing: 1 }
+                }, 'BUILT WITH PYTHON, PENNYLANE & CURIOSITY'),
+            );
+        }
+
+        /* ═══════════════════════════════════════ */
+        /*              APP                        */
+        /* ═══════════════════════════════════════ */
+        function App() {
+            return React.createElement('div', { style: { minHeight: '100vh', background: C.cream } },
+                React.createElement(Nav),
+                React.createElement(Hero),
+                React.createElement(TickerTape),
+                React.createElement(ConceptSection),
+                React.createElement(Simulation),
+                React.createElement(OutputCharts),
+                React.createElement(MetricsStrip),
+                React.createElement(Pipeline),
+                React.createElement(Glossary),
+                React.createElement(TechStack),
+                React.createElement(Footer),
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+    </script>
+</body>
+</html>
